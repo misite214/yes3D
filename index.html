@@ -1,0 +1,957 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>未来艺术科技馆</title>
+    <!-- 加载Three.js和控制器库 -->
+    <script src="https://cdn.jsdelivr.net/npm/three@0.132.2/build/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.132.2/examples/js/controls/OrbitControls.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.132.2/examples/js/loaders/GLTFLoader.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.132.2/examples/js/loaders/DRACOLoader.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/howler@2.2.3/dist/howler.min.js"></script>
+    <link rel="icon" href="data:;base64,iVBORw0KGgo=">
+    <style>
+        /* 保持原有样式不变 */
+        body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            background-color: #f0f8ff;
+        }
+        #loading {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            background-color: #f0f8ff;
+            z-index: 1000;
+            color: #1e3a8a;
+            font-family: sans-serif;
+            font-size: 18px;
+        }
+        #error {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            display: none;
+            justify-content: center;
+            align-items: center;
+            background-color: #f0f8ff;
+            z-index: 1000;
+            color: #dc2626;
+            font-family: sans-serif;
+            text-align: center;
+            padding: 20px;
+        }
+        .photo-info {
+            position: fixed;
+            bottom: 20px;
+            left: 20px;
+            background-color: rgba(255, 255, 255, 0.8);
+            padding: 10px 15px;
+            border-radius: 5px;
+            font-family: sans-serif;
+            color: #1e3a8a;
+            font-size: 14px;
+            z-index: 900;
+            max-width: 300px;
+        }
+        #image-status {
+            position: fixed;
+            bottom: 20px;
+            right: 20px;
+            background-color: rgba(30, 58, 138, 0.8);
+            color: white;
+            padding: 8px 12px;
+            border-radius: 4px;
+            font-family: sans-serif;
+            font-size: 13px;
+            z-index: 900;
+            display: none;
+        }
+        
+        #image-viewer {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background-color: rgba(0, 0, 0, 0.9);
+            display: none;
+            justify-content: center;
+            align-items: center;
+            z-index: 2000;
+            cursor: zoom-out;
+        }
+        
+        #image-viewer-content {
+            max-width: 90%;
+            max-height: 90%;
+            position: relative;
+        }
+        
+        #image-viewer img {
+            max-width: 100%;
+            max-height: 85vh;
+            box-shadow: 0 0 20px rgba(255, 255, 255, 0.3);
+        }
+        
+        #image-viewer-caption {
+            color: white;
+            text-align: center;
+            margin-top: 15px;
+            font-family: sans-serif;
+            font-size: 16px;
+        }
+        
+        #image-viewer-close {
+            position: absolute;
+            top: -40px;
+            right: -40px;
+            color: white;
+            font-size: 30px;
+            cursor: pointer;
+            background: none;
+            border: none;
+            width: 40px;
+            height: 40px;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+    </style>
+</head>
+<body>
+    <div id="loading">正在加载未来艺术科技馆场景...</div>
+    <div id="error"></div>
+    <div class="photo-info">提示：点击场景可播放背景音乐，使用鼠标拖动可旋转视角，滚轮可缩放。点击图片可放大查看。</div>
+    <div id="image-status"></div>
+    <div id="museum-container"></div>
+    
+    <div id="image-viewer">
+        <div id="image-viewer-content">
+            <button id="image-viewer-close">&times;</button>
+            <img id="image-viewer-img" src="" alt="放大查看的图片">
+            <div id="image-viewer-caption"></div>
+        </div>
+    </div>
+    
+    <script>
+        function showError(message) {
+            document.getElementById('loading').style.display = 'none';
+            const errorDiv = document.getElementById('error');
+            errorDiv.innerHTML = `<h2>加载失败</h2><p>${message}</p><p>请检查网络连接或刷新页面重试</p>`;
+            errorDiv.style.display = 'flex';
+        }
+        
+        function showImageStatus(message) {
+            const statusDiv = document.getElementById('image-status');
+            statusDiv.textContent = message;
+            statusDiv.style.display = 'block';
+            
+            setTimeout(() => {
+                statusDiv.style.display = 'none';
+            }, 5000);
+        }
+        
+        function setupImageViewer() {
+            const viewer = document.getElementById('image-viewer');
+            const viewerImg = document.getElementById('image-viewer-img');
+            const viewerCaption = document.getElementById('image-viewer-caption');
+            const closeBtn = document.getElementById('image-viewer-close');
+            
+            function closeViewer() {
+                viewer.style.display = 'none';
+                document.body.style.overflow = 'hidden';
+            }
+            
+            closeBtn.addEventListener('click', closeViewer);
+            viewer.addEventListener('click', (e) => {
+                if (e.target === viewer) {
+                    closeViewer();
+                }
+            });
+            
+            document.addEventListener('keydown', (e) => {
+                if (e.key === 'Escape' && viewer.style.display === 'flex') {
+                    closeViewer();
+                }
+            });
+            
+            window.showImageInViewer = function(src, caption) {
+                viewerImg.src = src;
+                viewerImg.alt = caption || '图片预览';
+                viewerCaption.textContent = caption || '';
+                viewer.style.display = 'flex';
+                document.body.style.overflow = 'auto';
+            };
+        }
+        
+        setupImageViewer();
+        
+        if (typeof THREE === 'undefined' || typeof Howl === 'undefined') {
+            showError('Three.js或Howler音频库加载失败，请检查网络');
+        } else {
+            let scene, camera, renderer, controls, clock;
+            let photoObjects = [];
+            let photoUrls = [];
+            
+            try {
+                const bgMusic = new Howl({
+                    src: ['src/bgm.MP3'],
+                    loop: true,
+                    volume: 0.5,
+                    autoplay: false,
+                    onloaderror: (id, error) => {
+                        console.warn('音频文件未找到（非必要功能，不影响场景）:', error);
+                    }
+                });
+
+                scene = new THREE.Scene();
+                scene.background = new THREE.Color(0xf0f8ff);
+
+                camera = new THREE.PerspectiveCamera(
+                    65, 
+                    window.innerWidth / window.innerHeight, 
+                    0.1, 
+                    800
+                );
+                camera.position.set(40, 20, 40);
+
+                renderer = new THREE.WebGLRenderer({ 
+                    antialias: true,
+                    alpha: true
+                });
+                renderer.setSize(window.innerWidth, window.innerHeight);
+                renderer.shadowMap.enabled = true;
+                document.getElementById('museum-container').appendChild(renderer.domElement);
+
+                // 初始化时钟，用于动画
+                clock = new THREE.Clock();
+
+                const whiteTechMaterial = new THREE.MeshStandardMaterial({
+                    color: 0xffffff,
+                    roughness: 0.3,
+                    metalness: 0.7
+                });
+
+                const ambientLight = new THREE.AmbientLight(0xffffff, 1.2);
+                scene.add(ambientLight);
+
+                const mainLight = new THREE.DirectionalLight(0xf0f8ff, 1.5);
+                mainLight.position.set(100, 200, 50);
+                mainLight.castShadow = true;
+                mainLight.shadow.mapSize.set(4096, 4096);
+                mainLight.shadow.camera.near = 20;
+                mainLight.shadow.camera.far = 400;
+                scene.add(mainLight);
+
+                const blueLight = new THREE.DirectionalLight(0xe6f7ff, 1);
+                blueLight.position.set(-100, 150, -80);
+                scene.add(blueLight);
+
+                const createGalaxy = () => {
+                    const galaxyGeometry = new THREE.SphereGeometry(700, 128, 128);
+                    const canvas = document.createElement('canvas');
+                    const ctx = canvas.getContext('2d');
+                    canvas.width = 2048;
+                    canvas.height = 2048;
+
+                    const gradient = ctx.createRadialGradient(
+                        canvas.width / 2, canvas.height / 2, 0,
+                        canvas.width / 2, canvas.height / 2, canvas.width / 2
+                    );
+                    gradient.addColorStop(0, 'rgba(10, 25, 47, 0.8)');
+                    gradient.addColorStop(1, 'rgba(10, 25, 47, 0.2)');
+                    ctx.fillStyle = gradient;
+                    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+                    const starCount = 8000;
+                    for (let i = 0; i < starCount; i++) {
+                        const size = Math.random() * 2.5;
+                        const x = Math.random() * canvas.width;
+                        const y = Math.random() * canvas.height;
+                        const alpha = Math.random() * 0.8 + 0.2;
+                        const colors = [
+                            `rgba(255, 255, 255, ${alpha})`,
+                            `rgba(220, 240, 255, ${alpha})`,
+                            `rgba(200, 230, 255, ${alpha})`
+                        ];
+                        const color = colors[Math.floor(Math.random() * colors.length)];
+
+                        ctx.beginPath();
+                        ctx.arc(x, y, size, 0, Math.PI * 2);
+                        ctx.fillStyle = color;
+                        ctx.fill();
+                    }
+
+                    const drawNebula = (x, y, size, hue) => {
+                        const nebGradient = ctx.createRadialGradient(x, y, 0, x, y, size);
+                        nebGradient.addColorStop(0, `rgba(${hue}, 0.2)`);
+                        nebGradient.addColorStop(0.5, `rgba(${hue}, 0.05)`);
+                        nebGradient.addColorStop(1, `rgba(${hue}, 0)`);
+                        ctx.fillStyle = nebGradient;
+                        ctx.beginPath();
+                        ctx.arc(x, y, size, 0, Math.PI * 2);
+                        ctx.fill();
+                    };
+                    drawNebula(canvas.width * 0.3, canvas.height * 0.4, 300, '135, 206, 235');
+                    drawNebula(canvas.width * 0.7, canvas.height * 0.6, 400, '173, 216, 230');
+                    drawNebula(canvas.width * 0.5, canvas.height * 0.2, 250, '175, 238, 238');
+
+                    const galaxyTexture = new THREE.CanvasTexture(canvas);
+                    const galaxyMaterial = new THREE.MeshBasicMaterial({
+                        map: galaxyTexture,
+                        side: THREE.BackSide
+                    });
+                    const galaxy = new THREE.Mesh(galaxyGeometry, galaxyMaterial);
+                    scene.add(galaxy);
+
+                    const animateGalaxy = () => {
+                        requestAnimationFrame(animateGalaxy);
+                        galaxy.rotation.y += 0.00005;
+                    };
+                    animateGalaxy();
+                };
+                createGalaxy();
+
+                function createArtScienceMuseum() {
+                    // 地面和墙壁等场景元素创建代码保持不变
+                    const floorGeometry = new THREE.CircleGeometry(100, 64);
+                    const floorMaterial = new THREE.MeshStandardMaterial({
+                        color: 0xf8fafc,
+                        roughness: 0.8,
+                        metalness: 0.3
+                    });
+                    const floor = new THREE.Mesh(floorGeometry, floorMaterial);
+                    floor.rotation.x = -Math.PI / 2;
+                    floor.position.y = 0;
+                    floor.receiveShadow = true;
+                    scene.add(floor);
+
+                    const createFloorPattern = () => {
+                        const ringMaterial = new THREE.MeshStandardMaterial({
+                            color: 0xe6f2ff,
+                            roughness: 0.7,
+                            metalness: 0.4
+                        });
+                        for (let i = 1; i <= 5; i++) {
+                            const ringGeometry = new THREE.RingGeometry(
+                                i * 20 - 0.8,
+                                i * 20,
+                                64
+                            );
+                            const ring = new THREE.Mesh(ringGeometry, ringMaterial);
+                            ring.rotation.x = -Math.PI / 2;
+                            ring.position.y = 0.02;
+                            scene.add(ring);
+                        }
+
+                        const lineCount = 32;
+                        const lineGeometry = new THREE.BoxGeometry(0.5, 0.02, 100);
+                        const lineMaterial = new THREE.MeshStandardMaterial({
+                            color: 0xd1eaff,
+                            roughness: 0.6,
+                            metalness: 0.5
+                        });
+                        for (let i = 0; i < lineCount; i++) {
+                            const angle = (i / lineCount) * Math.PI * 2;
+                            const line = new THREE.Mesh(lineGeometry, lineMaterial);
+                            line.position.set(0, 0.03, 0);
+                            line.rotation.y = angle;
+                            scene.add(line);
+                        }
+                    };
+                    createFloorPattern();
+
+                    const wallHeight = 50;
+                    const wallGeometry = new THREE.RingGeometry(100, 102, 64);
+                    const wallMaterial = new THREE.MeshStandardMaterial({
+                        color: 0xffffff,
+                        roughness: 0.2,
+                        metalness: 0.6,
+                        transparent: true,
+                        opacity: 0.9
+                    });
+                    const wall = new THREE.Mesh(wallGeometry, wallMaterial);
+                    wall.rotation.x = -Math.PI / 2;
+                    wall.position.y = wallHeight / 2;
+                    wall.receiveShadow = true;
+                    scene.add(wall);
+
+                    const topRingGeometry = new THREE.RingGeometry(100, 102, 64);
+                    const topRingMaterial = new THREE.MeshStandardMaterial({
+                        color: 0xd1eaff,
+                        roughness: 0.1,
+                        metalness: 0.8,
+                        emissive: 0xb3d9ff,
+                        emissiveIntensity: 0.5
+                    });
+                    const topRing = new THREE.Mesh(topRingGeometry, topRingMaterial);
+                    topRing.rotation.x = -Math.PI / 2;
+                    topRing.position.y = wallHeight;
+                    scene.add(topRing);
+
+                    const bottomRing = new THREE.Mesh(topRingGeometry, topRingMaterial);
+                    bottomRing.rotation.x = -Math.PI / 2;
+                    bottomRing.position.y = 0.1;
+                    scene.add(bottomRing);
+
+                    const createLightingSystem = () => {
+                        const ringLightGeometry = new THREE.RingGeometry(80, 85, 64);
+                        const ringLightMaterial = new THREE.MeshStandardMaterial({
+                            color: 0xe6f7ff,
+                            emissive: 0xb3d9ff,
+                            emissiveIntensity: 1.5,
+                            roughness: 0.1,
+                            metalness: 0.8
+                        });
+                        const ringLight = new THREE.Mesh(ringLightGeometry, ringLightMaterial);
+                        ringLight.rotation.x = -Math.PI / 2;
+                        ringLight.position.y = wallHeight - 1;
+                        scene.add(ringLight);
+
+                        const lightCount = 40;
+                        for (let i = 0; i < lightCount; i++) {
+                            const angle = (i / lightCount) * Math.PI * 2;
+                            const radius = 82.5;
+                            const x = Math.cos(angle) * radius;
+                            const z = Math.sin(angle) * radius;
+                            const pointLight = new THREE.PointLight(0xe6f7ff, 1.2, 30);
+                            pointLight.position.set(x, wallHeight - 1.5, z);
+                            scene.add(pointLight);
+                        }
+
+                        const middleLight = new THREE.Mesh(
+                            new THREE.RingGeometry(60, 62, 64),
+                            new THREE.MeshStandardMaterial({
+                                color: 0xd1eaff,
+                                emissive: 0x99ccff,
+                                emissiveIntensity: 1,
+                                roughness: 0.1,
+                                metalness: 0.8
+                            })
+                        );
+                        middleLight.rotation.x = -Math.PI / 2;
+                        middleLight.position.y = wallHeight / 2;
+                        scene.add(middleLight);
+                    };
+                    createLightingSystem();
+
+                    const createCentralArtwork = () => {
+                        const baseGeometry = new THREE.CylinderGeometry(15, 18, 1.5, 64);
+                        const base = new THREE.Mesh(baseGeometry, whiteTechMaterial);
+                        base.position.set(0, 0.75, 0);
+                        base.castShadow = true;
+                        base.receiveShadow = true;
+                        scene.add(base);
+
+                        const createSpiralPillar = () => {
+                            const pillarMaterial = new THREE.MeshStandardMaterial({
+                                color: 0xe6f7ff,
+                                roughness: 0.2,
+                                metalness: 0.8,
+                                emissive: 0xccE5ff,
+                                emissiveIntensity: 0.3
+                            });
+                            const height = 45;
+                            const radius = 5;
+                            const turns = 5;
+                            const points = [];
+
+                            for (let i = 0; i <= 100; i++) {
+                                const progress = i / 100;
+                                const y = progress * height;
+                                const angle = progress * turns * Math.PI * 2;
+                                const x = Math.cos(angle) * radius * (1 - progress * 0.5);
+                                const z = Math.sin(angle) * radius * (1 - progress * 0.5);
+                                points.push(new THREE.Vector3(x, y, z));
+                            }
+
+                            const geometry = new THREE.TubeGeometry(
+                                new THREE.CatmullRomCurve3(points),
+                                200,
+                                0.8,
+                                32,
+                                false
+                            );
+
+                            const spiral = new THREE.Mesh(geometry, pillarMaterial);
+                            spiral.position.set(0, 0, 0);
+                            spiral.castShadow = true;
+                            scene.add(spiral);
+
+                            for (let i = 0; i < 20; i++) {
+                                const progress = i / 20;
+                                const angle = progress * turns * Math.PI * 2;
+                                const y = progress * height;
+                                const x = Math.cos(angle) * radius * (1 - progress * 0.5);
+                                const z = Math.sin(angle) * radius * (1 - progress * 0.5);
+                                
+                                const light = new THREE.PointLight(0xccE5ff, 0.8, 5);
+                                light.position.set(x, y, z);
+                                scene.add(light);
+                            }
+                        };
+                        createSpiralPillar();
+
+                        const createFloatingArt = () => {
+                            const mainSphereGeometry = new THREE.SphereGeometry(8, 64, 64);
+                            const mainSphereMaterial = new THREE.MeshStandardMaterial({
+                                color: 0xffffff,
+                                transparent: true,
+                                opacity: 0.3,
+                                emissive: 0xe6f7ff,
+                                emissiveIntensity: 1,
+                                wireframe: true
+                            });
+                            const mainSphere = new THREE.Mesh(mainSphereGeometry, mainSphereMaterial);
+                            mainSphere.position.set(0, 25, 0);
+                            scene.add(mainSphere);
+
+                            const ringCount = 5;
+                            for (let i = 0; i < ringCount; i++) {
+                                const angle = (i / ringCount) * Math.PI / 2;
+                                const radius = 10 + i * 3;
+                                
+                                const ringGeometry = new THREE.RingGeometry(radius, radius + 0.2, 128);
+                                const ringMaterial = new THREE.MeshStandardMaterial({
+                                    color: 0xb3d9ff,
+                                    emissive: 0x80c0ff,
+                                    emissiveIntensity: 1.2,
+                                    side: THREE.DoubleSide
+                                });
+                                
+                                const ring = new THREE.Mesh(ringGeometry, ringMaterial);
+                                ring.position.set(0, 25, 0);
+                                
+                                if (i % 3 === 0) ring.rotation.x = Math.PI / 2 + angle;
+                                else if (i % 3 === 1) ring.rotation.y = Math.PI / 2 + angle;
+                                else ring.rotation.z = Math.PI / 2 + angle;
+                                
+                                scene.add(ring);
+                                
+                                (function(ring, speed) {
+                                    const animateRing = () => {
+                                        requestAnimationFrame(animateRing);
+                                        ring.rotation.z += speed;
+                                    };
+                                    animateRing();
+                                })(ring, 0.002 + i * 0.0005);
+                            }
+                        };
+                        createFloatingArt();
+                    };
+                    createCentralArtwork();
+
+                    // 添加外部3D模型 - 修复错误版本
+                    function loadExternalModel() {
+                        // 创建GLTF加载器
+                        const loader = new THREE.GLTFLoader();
+                        
+                        // 配置DRACO解码器（用于加载压缩模型）
+                        const dracoLoader = new THREE.DRACOLoader();
+                        dracoLoader.setDecoderPath('https://cdn.jsdelivr.net/npm/three@0.132.2/examples/js/libs/draco/gltf/');
+                        loader.setDRACOLoader(dracoLoader);
+                        
+                        // 显示加载状态
+                        showImageStatus('正在加载3D模型...');
+                        
+                        // 1. 替换为你的GLTF模型路径
+                        // 本地模型示例: './models/your-model.gltf'
+                        // 网络模型示例: 'https://example.com/models/your-model.gltf'
+                        const modelUrl = './model/scene.gltf';  // 这里修改为你的模型路径
+                        
+                        // 2. 先验证URL是否正确
+                        if (!modelUrl.endsWith('.gltf') && !modelUrl.endsWith('.glb')) {
+                            showImageStatus('模型格式错误：请使用.gltf或.glb格式');
+                            console.error('模型格式错误，必须是.gltf或.glb格式');
+                            return;
+                        }
+                        
+                        // 加载模型
+                        loader.load(
+                            modelUrl,
+                            
+                            // 加载成功回调
+                            function(gltf) {
+                                const model = gltf.scene;
+                                
+                                // 调整模型位置、大小和旋转
+                                model.position.set(0, 20, 20);  // 位置
+                                model.scale.set(1, 1, 1); // 缩放
+                                model.rotation.y = Math.PI;  // 旋转
+                                
+                                // 启用阴影
+                                model.traverse(function(child) {
+                                    if (child.isMesh) {
+                                        child.castShadow = true;
+                                        child.receiveShadow = true;
+                                    }
+                                });
+                                
+                                // 添加到场景
+                                scene.add(model);
+                                showImageStatus('3D模型加载完成');
+                                
+                                // 如果模型有动画，播放第一个动画
+                                if (gltf.animations && gltf.animations.length) {
+                                    const mixer = new THREE.AnimationMixer(model);
+                                    const action = mixer.clipAction(gltf.animations[0]);
+                                    action.play();
+                                    
+                                    function animateModel() {
+                                        requestAnimationFrame(animateModel);
+                                        mixer.update(clock.getDelta());
+                                    }
+                                    animateModel();
+                                }
+                            },
+                            
+                            // 加载进度回调
+                            function(xhr) {
+                                const percent = Math.round((xhr.loaded / xhr.total) * 100);
+                                showImageStatus(`模型加载中: ${percent}%`);
+                            },
+                            
+                            // 加载错误回调 - 增强错误处理
+                            function(error) {
+                                console.error('模型加载错误:', error);
+                                
+                                // 更详细的错误提示
+                                let errorMessage = '模型加载失败';
+                                if (error.message.includes('Unexpected token \'<\'')) {
+                                    errorMessage = '模型URL错误，返回的不是有效的GLTF文件';
+                                } else if (error.message.includes('404')) {
+                                    errorMessage = '模型文件未找到（404错误）';
+                                } else if (error.message.includes('Cross-origin')) {
+                                    errorMessage = '跨域访问错误，请检查服务器设置';
+                                }
+                                
+                                showImageStatus(errorMessage);
+                                
+                                // 可选：创建一个简单的替代几何体，避免场景空白
+                                const fallbackGeometry = new THREE.TorusKnotGeometry(5, 1.5, 100, 16);
+                                const fallbackMaterial = new THREE.MeshStandardMaterial({
+                                    color: 0x99ccff,
+                                    emissive: 0x66b3ff,
+                                    emissiveIntensity: 0.5
+                                });
+                                const fallbackObject = new THREE.Mesh(fallbackGeometry, fallbackMaterial);
+                                fallbackObject.position.set(0, 10, 0);
+                                scene.add(fallbackObject);
+                                
+                                // 让替代几何体旋转
+                                function animateFallback() {
+                                    requestAnimationFrame(animateFallback);
+                                    fallbackObject.rotation.y += 0.005;
+                                }
+                                animateFallback();
+                            }
+                        );
+                    }
+                    // 调用模型加载函数
+                    loadExternalModel();
+
+                    const createExhibitionAreas = () => {
+                        window.exhibitPositions = [];
+                        
+                        const exhibitCount = 10;
+                        const radius = 60;
+                        
+                        for (let i = 0; i < exhibitCount; i++) {
+                            const angle = (i / exhibitCount) * Math.PI * 2;
+                            const x = Math.cos(angle) * radius;
+                            const z = Math.sin(angle) * radius;
+                            
+                            window.exhibitPositions.push({
+                                x: x,
+                                y: 3.5,
+                                z: z,
+                                index: i
+                            });
+                            
+                            const platformGeometry = new THREE.CylinderGeometry(5, 5.5, 0.8, 32);
+                            const platform = new THREE.Mesh(platformGeometry, whiteTechMaterial);
+                            platform.position.set(x, 0.4, z);
+                            platform.castShadow = true;
+                            platform.receiveShadow = true;
+                            scene.add(platform);
+                            
+                            const edgeGeometry = new THREE.RingGeometry(5, 5.5, 32);
+                            const edgeMaterial = new THREE.MeshStandardMaterial({
+                                color: 0x99ccff,
+                                emissive: 0x66b3ff,
+                                emissiveIntensity: 1,
+                                side: THREE.DoubleSide
+                            });
+                            const edge = new THREE.Mesh(edgeGeometry, edgeMaterial);
+                            edge.rotation.x = -Math.PI / 2;
+                            edge.position.set(x, 0.8, z);
+                            scene.add(edge);
+                            
+                            const standGeometry = new THREE.CylinderGeometry(0.3, 0.3, 2.5, 16);
+                            const stand = new THREE.Mesh(standGeometry, whiteTechMaterial);
+                            stand.position.set(x, 1.25 + 0.4, z);
+                            stand.castShadow = true;
+                            scene.add(stand);
+                        }
+                    };
+                    createExhibitionAreas();
+
+                    const createWalkways = () => {
+                        const walkwayMaterial = new THREE.MeshStandardMaterial({
+                            color: 0xffffff,
+                            roughness: 0.7,
+                            metalness: 0.3
+                        });
+                        
+                        const exhibitCount = 10;
+                        const radius = 60;
+                        
+                        for (let i = 0; i < exhibitCount; i++) {
+                            const angle = (i / exhibitCount) * Math.PI * 2;
+                            const x = Math.cos(angle) * radius;
+                            const z = Math.sin(angle) * radius;
+                            
+                            const walkwayGeometry = new THREE.BoxGeometry(6, 0.1, radius);
+                            const walkway = new THREE.Mesh(walkwayGeometry, walkwayMaterial);
+                            walkway.position.set(x / 2, 0.05, z / 2);
+                            walkway.rotation.y = angle;
+                            walkway.receiveShadow = true;
+                            scene.add(walkway);
+                            
+                            const edgeMaterial = new THREE.MeshStandardMaterial({
+                                color: 0x99ccff,
+                                emissive: 0x66b3ff,
+                                emissiveIntensity: 1
+                            });
+                            
+                            const leftEdge = new THREE.Mesh(
+                                new THREE.BoxGeometry(0.1, 0.1, radius),
+                                edgeMaterial
+                            );
+                            leftEdge.position.set(x / 2 - 3, 0.1, z / 2);
+                            leftEdge.rotation.y = angle;
+                            scene.add(leftEdge);
+                            
+                            const rightEdge = new THREE.Mesh(
+                                new THREE.BoxGeometry(0.1, 0.1, radius),
+                                edgeMaterial
+                            );
+                            rightEdge.position.set(x / 2 + 3, 0.1, z / 2);
+                            rightEdge.rotation.y = angle;
+                            scene.add(rightEdge);
+                        }
+                        
+                        const ringWalkwayGeometry = new THREE.RingGeometry(58, 62, 64);
+                        const ringWalkway = new THREE.Mesh(ringWalkwayGeometry, walkwayMaterial);
+                        ringWalkway.rotation.x = -Math.PI / 2;
+                        ringWalkway.position.y = 0.05;
+                        ringWalkway.receiveShadow = true;
+                        scene.add(ringWalkway);
+                    };
+                    createWalkways();
+                }
+                
+                createGalaxy();
+                createArtScienceMuseum();
+
+                controls = new THREE.OrbitControls(camera, renderer.domElement);
+                controls.enableDamping = true;
+                controls.dampingFactor = 0.05;
+                controls.enableZoom = true;
+                controls.zoomSpeed = 0.5;
+                controls.enablePan = true;
+                controls.maxPolarAngle = Math.PI / 2;
+                controls.minDistance = 5;
+                controls.maxDistance = 200;
+
+                document.querySelector('#museum-container').addEventListener('click', () => {
+                    if (!bgMusic.playing()) {
+                        bgMusic.play();
+                        console.log('背景音乐已启动');
+                    }
+                });
+
+                function destroyScene() {
+                    if (bgMusic.playing()) bgMusic.stop();
+                    if (controls) controls.dispose();
+                    if (renderer) renderer.dispose();
+                    if (scene) {
+                        scene.traverse(obj => {
+                            if (obj.geometry) obj.geometry.dispose();
+                            if (obj.material) obj.material.dispose();
+                        });
+                    }
+                }
+                window.addEventListener('beforeunload', destroyScene);
+
+                window.addEventListener('resize', () => {
+                    camera.aspect = window.innerWidth / window.innerHeight;
+                    camera.updateProjectionMatrix();
+                    renderer.setSize(window.innerWidth, window.innerHeight);
+                });
+
+                const raycaster = new THREE.Raycaster();
+                const mouse = new THREE.Vector2();
+                
+                function onMouseClick(event) {
+                    mouse.x = (event.clientX / window.innerWidth) * 2 - 1;
+                    mouse.y = -(event.clientY / window.innerHeight) * 2 + 1;
+                    
+                    raycaster.setFromCamera(mouse, camera);
+                    
+                    const intersects = raycaster.intersectObjects(photoObjects);
+                    
+                    if (intersects.length > 0) {
+                        const clickedPhoto = intersects[0].object;
+                        const photoIndex = photoObjects.indexOf(clickedPhoto);
+                        
+                        if (photoIndex !== -1 && photoUrls[photoIndex]) {
+                            window.showImageInViewer(
+                                photoUrls[photoIndex], 
+                                `展品 ${photoIndex + 1}`
+                            );
+                        }
+                    }
+                }
+                
+                window.addEventListener('click', onMouseClick);
+
+                function addPhotosToExhibits() {
+                    if (!window.exhibitPositions || window.exhibitPositions.length === 0) {
+                        showError('未找到展示台位置，无法放置照片');
+                        return;
+                    }
+                    
+                    // 保留原始图片URL设置
+                    const myImages = [
+                        'photoFiles/1.jpg',
+                        'photoFiles/2.jpg',
+                        'photoFiles/3.jpg',
+                        'photoFiles/4.jpg',
+                        'photoFiles/5.jpg',
+                        'photoFiles/6.jpg',
+                        'photoFiles/7.jpg',
+                        'photoFiles/8.jpg',
+                        'photoFiles/9.jpg',
+                        'photoFiles/10.jpg',
+                    ];
+                    
+                    const textureLoader = new THREE.TextureLoader();
+                    textureLoader.setCrossOrigin('anonymous');
+                    
+                    showImageStatus(`正在加载 ${window.exhibitPositions.length} 张照片...`);
+                    
+                    window.exhibitPositions.forEach((pos, index) => {
+                        const imageIndex = index % myImages.length;
+                        const imageUrl = myImages[imageIndex];
+                        
+                        photoUrls.push(imageUrl);
+                        
+                        const texture = textureLoader.load(
+                            imageUrl,
+                            () => {
+                                console.log(`照片 ${index + 1} 加载成功`);
+                                showImageStatus(`照片 ${index + 1}/${window.exhibitPositions.length} 加载成功`);
+                            },
+                            undefined,
+                            (err) => {
+                                console.error(`照片 ${index + 1} 加载失败:`, err);
+                                showImageStatus(`照片 ${index + 1} 加载失败`);
+                                
+                                const errorCanvas = document.createElement('canvas');
+                                errorCanvas.width = 400;
+                                errorCanvas.height = 500;
+                                const ctx = errorCanvas.getContext('2d');
+                                ctx.fillStyle = '#ffeeee';
+                                ctx.fillRect(0, 0, 400, 500);
+                                ctx.fillStyle = '#ff0000';
+                                ctx.font = '24px Arial';
+                                ctx.textAlign = 'center';
+                                ctx.fillText('图片加载失败', 200, 250);
+                                
+                                const errorTexture = new THREE.CanvasTexture(errorCanvas);
+                                photoMaterial.map = errorTexture;
+                                photoMaterial.needsUpdate = true;
+                            }
+                        );
+                        
+                        const photoMaterial = new THREE.MeshStandardMaterial({
+                            map: texture,
+                            side: THREE.DoubleSide,
+                            roughness: 0.8,
+                            metalness: 0.2
+                        });
+                        
+                        const photoPlane = new THREE.Mesh(
+                            new THREE.PlaneGeometry(5, 6.5),
+                            photoMaterial
+                        );
+                        
+                        photoPlane.position.set(pos.x, pos.y, pos.z);
+                        photoPlane.lookAt(camera.position);
+                        photoPlane.castShadow = true;
+                        photoPlane.receiveShadow = true;
+                        
+                        scene.add(photoPlane);
+                        photoObjects.push(photoPlane);
+                        
+                        (function(plane) {
+                            const animatePhoto = () => {
+                                requestAnimationFrame(animatePhoto);
+                                plane.rotation.y += 0.0005;
+                            };
+                            animatePhoto();
+                        })(photoPlane);
+                    });
+                    
+                    setTimeout(() => {
+                        showImageStatus(`照片加载完成，共 ${photoObjects.length} 张`);
+                    }, 2000);
+                }
+
+                addPhotosToExhibits();
+
+                document.getElementById('loading').style.display = 'none';
+
+                function animate() {
+                    requestAnimationFrame(animate);
+                    
+                    scene.traverse(object => {
+                        if (object.material && object.material.emissiveIntensity) {
+                            if (Math.random() > 0.995) {
+                                const originalIntensity = object.material.emissiveIntensity;
+                                object.material.emissiveIntensity = originalIntensity * 1.4;
+                                setTimeout(() => {
+                                    if (object.material) {
+                                        object.material.emissiveIntensity = originalIntensity;
+                                    }
+                                }, 200);
+                            }
+                        }
+                    });
+                    
+                    controls.update();
+                    renderer.render(scene, camera);
+                }
+                
+                animate();
+            } catch (err) {
+                showError(`创建场景时出错: ${err.message}`);
+                console.error('场景初始化错误:', err);
+            }
+        }
+    </script>
+</body>
+</html>
+    
+    
